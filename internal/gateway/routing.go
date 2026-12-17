@@ -71,7 +71,9 @@ func (u tokenUse) now(t time.Time) float64 {
 // served counts what a candidate just answered against it, by who it is:
 // rest for a key, an account by its user whichever the agent is signed in
 // to (restKey, as key is), so a switch doesn't hand one account's count to
-// another (#209).
+// another (#209). The answer steps its failures down a rung rather than
+// clearing them, as unforbid does: a seat that keeps failing now and then
+// rests longer each time instead of a minute forever.
 func served(rest, key string, tokens int) {
 	if tokens <= 0 {
 		tokens = 1 // it answered, whether or not it said how much
@@ -79,14 +81,20 @@ func served(rest, key string, tokens int) {
 	now := time.Now()
 	routed.Lock()
 	routed.used[rest] = tokenUse{routed.used[rest].now(now) + float64(tokens), now}
-	delete(routed.failures, rest)
+	if n := routed.failures[rest]; n > 1 {
+		routed.failures[rest] = n - 1
+	} else {
+		delete(routed.failures, rest)
+	}
 	routed.Unlock()
 	clearRest(key)
 	probeAnswered(key)
 }
 
 // servedCandidate records an answer and ends both the provider's rest and,
-// when it has one, the candidate's model-specific rest.
+// when it has one, the candidate's model-specific rest. The model's own
+// failure count steps down a rung too, so a model that keeps failing
+// between its siblings' answers climbs its own ladder.
 func servedCandidate(c candidate, tokens int) {
 	served(c.restKey(), c.restKey(), tokens)
 	routed.Lock()
@@ -96,7 +104,11 @@ func servedCandidate(c candidate, tokens int) {
 	provider.Unretire(c.p.ID, c.model) // back in service, if it was said retired
 	if id := c.restID(); id != c.restKey() {
 		routed.Lock()
-		delete(routed.failures, id)
+		if n := routed.failures[id]; n > 1 {
+			routed.failures[id] = n - 1
+		} else {
+			delete(routed.failures, id)
+		}
 		delete(routed.slow, id)
 		delete(routed.overloads, id)
 		routed.Unlock()

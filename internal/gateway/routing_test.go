@@ -233,9 +233,15 @@ func TestSmartRouting(t *testing.T) {
 		t.Fatalf("rests: %v %v %v", until("t#credit"), until("t#rate"), until("t#fail"))
 	}
 	served("t#fail", "t#fail", 1)
+	routed.Lock()
+	stepped := routed.failures["t#fail"]
+	routed.Unlock()
+	if stepped != 1 {
+		t.Fatalf("answering steps its count down: %d", stepped)
+	}
 	s.restAfter(key("t#fail"), 500, http.Header{}, nil)
-	if until("t#fail") != time.Minute {
-		t.Fatalf("answering again starts over: %v", until("t#fail"))
+	if until("t#fail") != 2*time.Minute {
+		t.Fatalf("answering again steps down a rung: %v", until("t#fail"))
 	}
 	// a subscription out of quota rests until the window it filled renews,
 	// or until when Claude Code says it resets

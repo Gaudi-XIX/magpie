@@ -11,7 +11,7 @@ import (
 // #2241 (weizsw): on an account serving several models, a sibling's answer
 // cleared the account's failure count, so a model that kept failing
 // between them rested a minute every time, never longer. Its own count
-// climbs now, cleared only by its own answer, and it rests alone while
+// climbs now, stepped down by its own answer, and it rests alone while
 // the account's other models go on answering; an account whose models
 // all fail, with no answer between, still rests whole, as before.
 func TestModelLadderClimbsPastSiblingAnswers(t *testing.T) {
@@ -72,12 +72,18 @@ func TestModelLadderClimbsPastSiblingAnswers(t *testing.T) {
 		}
 	}
 
-	// its own answer starts it over
+	// its own answer steps its count down a rung
 	servedCandidate(sick, 1)
 	if resting(sick) {
 		t.Fatal("still resting after its own answer")
 	}
-	if r := s.restAfter(sick, http.StatusBadGateway, http.Header{}, body); r.Failures != 1 || r.Key != sick.restKey() || !near(time.Until(r.Until), time.Minute) {
+	routed.Lock()
+	n := routed.failures[sick.restID()]
+	routed.Unlock()
+	if n != 5 {
+		t.Fatalf("after its own answer: %d model failures, want 5", n)
+	}
+	if r := s.restAfter(sick, http.StatusBadGateway, http.Header{}, body); r.Failures != 6 || r.Key != sick.restID() || !near(time.Until(r.Until), 10*time.Minute) {
 		t.Fatalf("after its own answer: %+v, %v", r, time.Until(r.Until))
 	}
 
